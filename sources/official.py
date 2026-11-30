@@ -8,8 +8,10 @@ what is actually served. Merging rules:
   * endpoint only               -> added as a bare entry: /v1/models carries
                                    ids only, so no prices or limits
 
-The response is cached like every other source; it serves no ETag, so the
-cache is reused for CACHE_TTL seconds.
+The endpoint serves no ETag, so every build re-fetches it. A stale roster is
+only used as a fallback when the request fails; consumers of this module are
+told about that via meta["error"] and must not treat a stale list as
+authoritative for removals.
 """
 
 from lib.fetch import FetchError, fetch_json
@@ -19,7 +21,6 @@ ENDPOINTS = {
     "chutes": "https://llm.chutes.ai/v1/models",
     "opencode-go": "https://opencode.ai/zen/go/v1/models",
 }
-CACHE_TTL = 6 * 3600
 
 
 def load(provider, cache_dir=None, no_network=False):
@@ -29,8 +30,7 @@ def load(provider, cache_dir=None, no_network=False):
         return None, None
     name = "official-%s.json" % provider
     try:
-        data, meta = fetch_json(url, name, cache_dir, no_network,
-                                max_age=None if no_network else CACHE_TTL)
+        data, meta = fetch_json(url, name, cache_dir, no_network)
     except FetchError as exc:
         return [], {"url": url, "error": str(exc)}
     rows = data.get("data") if isinstance(data, dict) else data

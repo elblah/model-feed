@@ -31,14 +31,18 @@ def provider_ids(api):
     return sorted(api.keys())
 
 
-def _apply_official(entries, official_ids, provider_api):
-    """Endpoint list decides existence; endpoint-only ids become bare entries."""
+def _apply_official(entries, official_ids, provider_api, mark_missing=True):
+    """Endpoint list decides existence; endpoint-only ids become bare entries.
+
+    A cached roster used after a failed fetch is not authoritative about
+    removals, so mark_missing=False leaves absent models untouched.
+    """
     known = set(official_ids)
     for entry in entries:
         if entry["id"] in known:
             entry.pop("status", None)
             entry["official"] = True
-        else:
+        elif mark_missing:
             entry["status"] = "deprecated"
 
     present = {entry["id"] for entry in entries}
@@ -108,7 +112,7 @@ def _apply_privacy(entries, privacy):
 
 def build_provider(api, provider_id, source_meta=None, feed_id=None,
                    free_only=False, caps=None, privacy=None, official=None,
-                   prices=None, drop_deprecated=False):
+                   official_stale=False, prices=None, drop_deprecated=False):
     """Normalise one provider into a published feed payload."""
     raw_provider = api.get(provider_id)
     if not isinstance(raw_provider, dict):
@@ -137,7 +141,8 @@ def build_provider(api, provider_id, source_meta=None, feed_id=None,
               "caps": False, "privacy": False, "official": False}
 
     if official is not None:
-        _apply_official(entries, official, provider_api)
+        _apply_official(entries, official, provider_api,
+                        mark_missing=not official_stale)
         levers["official"] = True
 
     if caps and _apply_caps(entries, caps):

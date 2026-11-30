@@ -109,9 +109,13 @@ class Enrichment:
 
     def official(self, provider):
         if provider not in self._official:
-            ids, _meta = official.load(provider, self.cache_dir, self.no_network)
-            log("  offi  %s: %d ids" % (provider, len(ids or [])))
-            self._official[provider] = ids or []
+            ids, meta = official.load(provider, self.cache_dir,
+                                      self.no_network)
+            meta = meta or {}
+            log("  offi  %s: %d ids%s"
+                % (provider, len(ids or []),
+                   " (stale: %s)" % meta["error"] if meta.get("error") else ""))
+            self._official[provider] = (ids or [], meta)
         return self._official[provider]
 
     def prices(self, name):
@@ -183,12 +187,14 @@ def build_one(api, target, source_meta, helpers, out_dir, pretty):
     if target.get("privacy"):
         kwargs["privacy"] = helpers.privacy()
     if target.get("official"):
-        roster = helpers.official(target["official"])
+        roster, roster_meta = helpers.official(target["official"])
         if not roster:
             # An empty roster would flag every model as deprecated; refuse.
             raise FetchError("official roster for %r unavailable"
                              % target["official"])
         kwargs["official"] = roster
+        # A stale fallback cannot be trusted to have seen the newest models.
+        kwargs["official_stale"] = bool(roster_meta.get("error"))
 
     if target.get("prices"):
         kwargs["prices"] = helpers.prices(target["prices"])
