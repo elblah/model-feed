@@ -74,16 +74,28 @@ def _apply_caps(entries, caps):
         return 0
 
     lookup = {}
+    canonical = {}
     for model_id, item in table.items():
         lookup[model_id] = item
         lookup.setdefault(hyphen_key(model_id), item)
+        # Same upstream checkpoint under a different console/roster name
+        # (renames like beam-free -> beam-contributor must not drop the flags).
+        if item.get("upstream_id"):
+            canonical.setdefault(item["upstream_id"], item)
 
     hits = 0
     for entry in entries:
-        item = table.get(entry["id"]) or lookup.get(hyphen_key(entry["name"]))
+        item = (table.get(entry["id"])
+                or lookup.get(hyphen_key(entry["name"]))
+                or canonical.get(entry.get("upstream_id")))
         if not item:
             continue
         hits += 1
+        # Console-side canonical id is not part of the roster schema; the
+        # published entry keeps the models.dev one.
+        item = dict(item)
+        if "upstream_id" in item:
+            del item["upstream_id"]
         if item.get("cap_usd"):
             entry["cap_usd"] = item["cap_usd"]
         if item.get("promo"):
@@ -107,6 +119,29 @@ def _apply_privacy(entries, privacy):
         if found:
             entry["privacy"] = found
             hits += 1
+    return hits
+
+
+def _apply_extras(entries, extras):
+    """Attach the docs list price of non-chat models (decision, embedding).
+
+    They reach us as bare entries with cost 0 because the endpoint roster does
+    not price them. Publishing the real price as `cost` would make them look
+    like ordinary chat models (budget maths, --list-free ordering, pickers),
+    so the price travels in `list_price` next to an untouched `cost`.
+    """
+    if not extras:
+        return 0
+    hits = 0
+    for entry in entries:
+        item = extras.get(entry["id"])
+        if not item:
+            continue
+        hits += 1
+        entry["list_price"] = {"in": item["in"], "out": item["out"],
+                               "cache_read": item["cache_read"]}
+        entry["kind"] = item["kind"]
+        entry["price_source"] = "docs"
     return hits
 
 
@@ -149,6 +184,9 @@ def build_provider(api, provider_id, source_meta=None, feed_id=None,
         levers["caps"] = {"enabled": True,
                           "plan_default": caps.get("plan_default"),
                           "plans": caps.get("plans") or []}
+
+    if caps and _apply_extras(entries, caps.get("extras")):
+        levers["extras"] = {"enabled": True}
 
     if privacy and _apply_privacy(entries, privacy):
         levers["privacy"] = {"enabled": True, "tags": list(zenprivacy.TAGS)}
